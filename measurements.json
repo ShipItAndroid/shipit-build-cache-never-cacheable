@@ -1,0 +1,89 @@
+{
+  "date": "2026-11-29",
+  "machine": {
+    "os": "macOS 27.0 (Darwin 27.0.0)",
+    "arch": "aarch64 (Apple silicon)",
+    "cpuModel": "CHECK: not recorded, sysctl was not available in this stage",
+    "jdk": "OpenJDK 21.0.13 (Homebrew)",
+    "gradle": "9.9.1",
+    "androidGradlePlugin": "9.5.2",
+    "notes": "Other pipeline builds were running on the same machine at the same time (Gradle reported 2 busy daemons). Wall times are noisy as a result."
+  },
+  "method": {
+    "summary": "Same checkout, clean rebuild from a warm local build cache. Each trial uses a new, empty local cache directory set through scripts/isolated-cache.init.gradle.kts, so the user-home cache is never read.",
+    "steps": [
+      "./gradlew -q --init-script scripts/isolated-cache.init.gradle.kts -Pshipit.cacheDir=<new dir> --build-cache clean assemble<Flavor>Debug",
+      "./gradlew --init-script scripts/isolated-cache.init.gradle.kts -Pshipit.cacheDir=<same dir> --build-cache --console=plain --profile clean assemble<Flavor>Debug"
+    ],
+    "recorded": "Task outcomes and the 'actionable tasks' summary line from step 2 console output; 'Total Build Time' from the step 2 --profile report.",
+    "trialsPerFlavor": 3
+  },
+  "results": {
+    "broken": {
+      "task": ":app:generateBrokenDebugBuildInfo",
+      "taskOutcomeEveryTrial": "EXECUTED (no FROM-CACHE)",
+      "downstreamCompressAssetsEveryTrial": "EXECUTED (:app:compressBrokenDebugAssets)",
+      "actionableTasksEveryTrial": {
+        "total": 41,
+        "executed": 17,
+        "fromCache": 24
+      },
+      "totalBuildTimeSeconds": [
+        1.421,
+        0.743,
+        3.169
+      ],
+      "medianTotalBuildTimeSeconds": 1.421
+    },
+    "fixed": {
+      "task": ":app:generateFixedDebugBuildInfo",
+      "taskOutcomeEveryTrial": "FROM-CACHE",
+      "downstreamCompressAssetsEveryTrial": "FROM-CACHE (:app:compressFixedDebugAssets)",
+      "actionableTasksEveryTrial": {
+        "total": 41,
+        "executed": 15,
+        "fromCache": 26
+      },
+      "totalBuildTimeSeconds": [
+        0.783,
+        1.438,
+        0.737
+      ],
+      "medianTotalBuildTimeSeconds": 0.783
+    },
+    "interpretation": "The task counts were identical in every trial and are the reliable result: the broken flavor runs 2 more tasks per clean build (the generator and compress<Flavor>DebugAssets). The generator is cheap in this demo and the runs overlapped other builds, so the wall-time difference is not a meaningful speed-up claim. :app:merge<Flavor>DebugAssets executed in both flavors in every trial."
+  },
+  "diagnostics": {
+    "brokenInfoAndCachingDebug": {
+      "command": "./gradlew --info -Dorg.gradle.caching.debug=true --build-cache :app:generateBrokenDebugBuildInfo --rerun-tasks",
+      "observedLines": [
+        "Appending input file fingerprints for 'notesDir' to build cache key: <hash> - ABSOLUTE_PATH{<absolute path to app/build-notes/01-cache.md>=...}",
+        "Non-cacheable because Caching has not been enabled for the task [NOT_CACHEABLE]",
+        "Caching disabled for task ':app:generateBrokenDebugBuildInfo' because:",
+        "  Caching has not been enabled for the task"
+      ]
+    },
+    "fixedInfoAndCachingDebug": {
+      "command": "./gradlew --info -Dorg.gradle.caching.debug=true --build-cache clean :app:generateFixedDebugBuildInfo",
+      "observedLines": [
+        "> Task :app:generateFixedDebugBuildInfo FROM-CACHE",
+        "Appending input file fingerprints for 'notesDir' to build cache key: <hash> - RELATIVE_PATH{<absolute path>='01-cache.md' / <hash>, <absolute path>='02-fix.md' / <hash>}",
+        "Build cache key for task ':app:generateFixedDebugBuildInfo' is <hash>",
+        "Loaded cache entry for task ':app:generateFixedDebugBuildInfo' with cache key <hash>"
+      ]
+    },
+    "halfwayStage": {
+      "command": "./gradlew --build-cache -Pshipit.brokenStage=halfway clean assembleBrokenDebug",
+      "result": "BUILD FAILED during task validation",
+      "observedLines": [
+        "A problem was found with the configuration of task ':app:generateBrokenDebugBuildInfo' (type 'HalfwayBuildInfoTask').",
+        "Missing normalization",
+        "Type 'dev.shipit.buildinfo.HalfwayBuildInfoTask' property 'notesDir' is annotated with @InputDirectory but missing a normalization strategy",
+        "Possible solution: Declare the normalization strategy by annotating the property with either @PathSensitive, @Classpath or @CompileClasspath."
+      ]
+    }
+  },
+  "notMeasured": [
+    "CHECK: second checkout at a different absolute path (relocation). scripts/measure_cache.py does this, but this stage could not run Python or copy the project, so it has not been run yet."
+  ]
+}

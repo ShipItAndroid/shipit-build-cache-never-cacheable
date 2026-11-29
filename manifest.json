@@ -1,0 +1,130 @@
+{
+  "packageBase": "dev.shipit.buildcachenevercacheable",
+  "summary": "A custom Gradle task generates build_info.properties into the APK's assets. In the broken flavor the task is never cacheable: no @CacheableTask, no @PathSensitive on its input folder, and a timestamp in its output. In the fixed flavor it is @CacheableTask, @PathSensitive(RELATIVE), and writes only input-derived values. The app shows the generated file and lists the reasons.",
+  "breakDescription": "BuildInfoTask runs on every clean build even with a warm build cache. --info prints 'Caching disabled for task ... because: Caching has not been enabled for the task', and -Dorg.gradle.caching.debug=true shows notesDir fingerprinted as ABSOLUTE_PATH. Its built_at timestamp changes the output bytes on every run, so compressBrokenDebugAssets also misses the cache. Measured: 17 of 41 actionable tasks executed on a clean rebuild from a warm cache.",
+  "fixDescription": "CacheableBuildInfoTask adds @CacheableTask and @PathSensitive(PathSensitivity.RELATIVE) on notesDir, and drops the timestamp. Measured: the task and compressFixedDebugAssets both load FROM-CACHE, and 15 of 41 actionable tasks execute. A halfway stage (-Pshipit.brokenStage=halfway, only @CacheableTask added) fails Gradle 9.9.1 validation with 'Missing normalization'.",
+  "reproduces": false,
+  "flows": {
+    "cap-broken-build-info": {
+      "variant": "broken",
+      "description": "Broken app shows build_info.properties from its APK: notes_count, notes_sha, and a built_at timestamp, which is new on every clean build.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 3000
+        }
+      ]
+    },
+    "cap-broken-cache-verdict": {
+      "variant": "broken",
+      "description": "Tap 'Why it misses the cache' to show the three reasons BuildInfoTask never hits the cache.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 2000
+        },
+        {
+          "tapText": "Why it misses the cache"
+        },
+        {
+          "waitMs": 4000
+        }
+      ]
+    },
+    "cap-fixed-build-info": {
+      "variant": "fixed",
+      "description": "Fixed app shows build_info.properties with only input-derived values: notes_count, notes_sha, version. No timestamp.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 3000
+        }
+      ]
+    },
+    "cap-fixed-cache-verdict": {
+      "variant": "fixed",
+      "description": "Tap 'Why it hits the cache' to show the three fixes in CacheableBuildInfoTask, then go back to the build info.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 2000
+        },
+        {
+          "tapText": "Why it hits the cache"
+        },
+        {
+          "waitMs": 4000
+        },
+        {
+          "tapText": "Back to build info"
+        },
+        {
+          "waitMs": 2000
+        }
+      ]
+    }
+  },
+  "snippets": {
+    "code-broken-task-inputs": {
+      "description": "The broken task: no @CacheableTask on the class, and notesDir has no @PathSensitive, so Gradle fingerprints it as ABSOLUTE.",
+      "file": "buildSrc/src/main/kotlin/dev/shipit/buildinfo/BuildInfoTask.kt",
+      "startLine": 15,
+      "endLine": 21,
+      "highlight": [
+        15,
+        17,
+        18
+      ]
+    },
+    "code-broken-timestamp": {
+      "description": "The broken task writes Instant.now() into its output, so every run produces different bytes.",
+      "file": "buildSrc/src/main/kotlin/dev/shipit/buildinfo/BuildInfoTask.kt",
+      "startLine": 25,
+      "endLine": 30,
+      "highlight": [
+        29
+      ]
+    },
+    "code-fixed-task-inputs": {
+      "description": "The fix: @CacheableTask on the class and @PathSensitive(RELATIVE) on notesDir.",
+      "file": "buildSrc/src/main/kotlin/dev/shipit/buildinfo/CacheableBuildInfoTask.kt",
+      "startLine": 18,
+      "endLine": 26,
+      "highlight": [
+        18,
+        22
+      ]
+    },
+    "code-fixed-output": {
+      "description": "The fixed output depends only on declared inputs: the notes hash and the versionName input. No timestamp.",
+      "file": "buildSrc/src/main/kotlin/dev/shipit/buildinfo/CacheableBuildInfoTask.kt",
+      "startLine": 33,
+      "endLine": 38,
+      "highlight": [
+        37
+      ]
+    },
+    "code-variant-wiring": {
+      "description": "Registering the task and adding its output to the variant's assets with the AGP Variant API.",
+      "file": "app/build.gradle.kts",
+      "startLine": 72,
+      "endLine": 81,
+      "highlight": [
+        77
+      ]
+    }
+  },
+  "notReproducible": [
+    "The core problem is a build-time cache miss. It reproduces fully in Gradle's console output (no FROM-CACHE, the 'Caching disabled' reason, ABSOLUTE_PATH fingerprints), not on the emulator. Film it as terminal capture of the commands in README.md. The emulator shows only the evidence: the packaged built_at timestamp in the broken flavor and its absence in the fixed flavor.",
+    "A cache miss across two checkouts at different paths (relocation) has not been measured yet. scripts/measure_cache.py does it but could not be run in this stage. Until it runs, any on-screen claim about cross-checkout misses is CHECK.",
+    "The --info and caching-debug log lines print the absolute checkout path. Capture them from a neutral path so no personal directory names appear on screen."
+  ]
+}
